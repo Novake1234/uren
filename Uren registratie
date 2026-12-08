@@ -1,0 +1,110 @@
+html
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Urenregistratie</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 760px; margin: 24px auto; padding: 0 14px; color: #1a202c; }
+    h1 { font-size: 1.35rem; margin-bottom: 12px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    input, button { padding: 8px 10px; font-size: 0.95rem; border: 1px solid #cbd5e0; border-radius: 6px; }
+    button { background: #1b365d; color: #fff; border: none; cursor: pointer; }
+    button.sec { background: #edf2f7; color: #1a202c; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { border-bottom: 1px solid #e2e8f0; padding: 8px 6px; text-align: left; font-size: 0.92rem; }
+    .tot { font-weight: 700; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <h1>Urenregistratie per maand</h1>
+  <div class="row">
+    <input type="month" id="maand" />
+    <button class="sec" id="export">Exporteer CSV</button>
+  </div>
+  <form id="form" class="row">
+    <input type="date" id="datum" required />
+    <input type="time" id="begin" required />
+    <input type="time" id="einde" required />
+    <input type="number" id="pauze" min="0" value="30" placeholder="Pauze (min)" />
+    <input type="text" id="opm" placeholder="Opmerking" />
+    <button type="submit">Opslaan</button>
+  </form>
+  <div class="tot" id="totaal">Maandtotaal: 0,00 u</div>
+  <table>
+    <thead><tr><th>Datum</th><th>Begin</th><th>Einde</th><th>Pauze</th><th>Uren</th><th>Opmerking</th><th></th></tr></thead>
+    <tbody id="lijst"></tbody>
+  </table>
+  <script>
+    const key = "uren_v1";
+    const data = JSON.parse(localStorage.getItem(key) || "{}");
+    const maandEl = document.getElementById("maand");
+    const vandaag = new Date().toISOString().slice(0, 10);
+    maandEl.value = vandaag.slice(0, 7);
+    document.getElementById("datum").value = vandaag;
+
+    function uren(begin, einde, pauze) {
+      const [bh, bm] = begin.split(":").map(Number);
+      const [eh, em] = einde.split(":").map(Number);
+      let min = (eh * 60 + em) - (bh * 60 + bm);
+      if (min < 0) min += 1440;
+      return Math.max(0, (min - (Number(pauze) || 0)) / 60);
+    }
+
+    function render() {
+      const m = maandEl.value;
+      const items = Object.entries(data).filter(([d]) => d.startsWith(m)).sort();
+      let som = 0;
+      const tbody = document.getElementById("lijst");
+      tbody.innerHTML = "";
+      for (const [d, r] of items) {
+        const u = uren(r.begin, r.einde, r.pauze);
+        som += u;
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td>${d}</td><td>${r.begin}</td><td>${r.einde}</td><td>${r.pauze} m</td><td>${u.toFixed(2).replace(".", ",")}</td><td>${r.opm || ""}</td><td><button class="sec" data-d="${d}">×</button></td>`;
+        tbody.appendChild(tr);
+      }
+      document.getElementById("totaal").textContent = `Maandtotaal: ${som.toFixed(2).replace(".", ",")} u (${items.length} dagen)`;
+    }
+
+    document.getElementById("form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const d = document.getElementById("datum").value;
+      data[d] = {
+        begin: document.getElementById("begin").value,
+        einde: document.getElementById("einde").value,
+        pauze: document.getElementById("pauze").value || 0,
+        opm: document.getElementById("opm").value.trim()
+      };
+      localStorage.setItem(key, JSON.stringify(data));
+      maandEl.value = d.slice(0, 7);
+      render();
+    });
+
+    document.getElementById("lijst").addEventListener("click", (e) => {
+      const d = e.target.dataset.d;
+      if (!d) return;
+      delete data[d];
+      localStorage.setItem(key, JSON.stringify(data));
+      render();
+    });
+
+    document.getElementById("export").addEventListener("click", () => {
+      const m = maandEl.value;
+      const rows = [["Datum", "Begin", "Einde", "Pauze_min", "Uren", "Opmerking"]];
+      for (const [d, r] of Object.entries(data).filter(([k]) => k.startsWith(m)).sort()) {
+        rows.push([d, r.begin, r.einde, r.pauze, uren(r.begin, r.einde, r.pauze).toFixed(2), r.opm || ""]);
+      }
+      const csv = rows.map((r) => r.map((v) => `"${String(v).replaceAll('"', '""')}"`).join(";")).join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      a.download = `uren-${m}.csv`;
+      a.click();
+    });
+
+    maandEl.addEventListener("change", render);
+    render();
+  </script>
+</body>
+</html>
